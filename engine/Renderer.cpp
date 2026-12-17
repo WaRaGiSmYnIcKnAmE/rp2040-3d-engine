@@ -60,7 +60,7 @@ ScreenVertex project(const Vector3& p) {
     const int32_t x=int32_t((int64_t(p.x)*r*focal)>>46);
     const int32_t y=int32_t((int64_t(p.y)*r*focal)>>46);
     const int32_t d=int32_t((uint64_t(zNear)*inv*65535u)>>46);
-    return {int16_t(std::clamp(W*Half+x,0,W*Sub)),int16_t(std::clamp(H*Half-y,0,H*Sub)),uint16_t(std::clamp(d,1,65535))};
+    return {int16_t(std::clamp<int32_t>(W*Half+x,0,W*Sub)),int16_t(std::clamp<int32_t>(H*Half-y,0,H*Sub)),uint16_t(std::clamp<int32_t>(d,1,65535))};
 }
 int32_t area(const ScreenVertex& a,const ScreenVertex& b,const ScreenVertex& c) {
     return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
