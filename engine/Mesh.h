@@ -1,7 +1,6 @@
 #ifndef MESH_H
 #define MESH_H
 
-#include "pico/stdlib.h"
 
 #include <vector>
 
@@ -10,7 +9,6 @@
 #include "Vertex.h"
 #include "Matrix4.h"
 
-#define FIXED_POINT_SHIFT 16
 
 class Mesh
 {
@@ -38,6 +36,8 @@ public:
     std::vector<Vertex> vertices;
     std::vector<int> indices;
     Color color;
+    std::vector<uint16_t> triangleColors; // optional native RGB565 per indexed triangle
 };
 
 #endif // MESH_H
+

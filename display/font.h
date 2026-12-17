@@ -1,12 +1,11 @@
 #ifndef FONT_H
 #define FONT_H
 
-#include <pico/stdlib.h>
-#include "pico/platform.h"
+#include <cstdint>
 
 // Определение ширины и высоты символов в пикселях
 #define CHARACTER_WIDTH 5
-#define CHARACTER_HEIGHT 7
+#define CHARACTER_HEIGHT 5
 
 const uint8_t font5x7[][CHARACTER_WIDTH] = {
     {0x00, 0x00, 0x00, 0x00, 0x00}, // ' ' (space)
@@ -107,7 +106,7 @@ const uint8_t font5x7[][CHARACTER_WIDTH] = {
 };
 
 // Возвращает битовую карту для символа ASCII
-const uint8_t *font_get_bitmap(char c)
+inline const uint8_t *font_get_bitmap(char c)
 {
     if (c < 32 || c > 126)
     {

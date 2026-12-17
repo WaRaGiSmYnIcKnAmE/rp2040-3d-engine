@@ -1,27 +1,23 @@
-#ifndef RENDERER_H
-#define RENDERER_H
-
+#pragma once
 #include "Scene.h"
-#include "Camera.h"
-#include "Matrix4.h"
-#include "Vector3.h"
-#include "Vertex.h"
-#include "pico/stdlib.h"
-#include <vector>
 #include "Defines.h"
+#include <cstdint>
+#include <cstddef>
 
-class Renderer
-{
+class Renderer {
 public:
-    static void renderFrame(uint8_t *depthBuffer, uint16_t *frameBuffer, int width, int height, Camera &camera, Scene &scene);
-    static void drawLine(uint16_t *frameBuffer, int width, int height, Vector3 v0, Vector3 v1, Color color);
-
-private:
-    static void fillTriangle(uint8_t *depthBuffer, uint16_t *frameBuffer, Vector3 p0, Vector3 p1, Vector3 p2);
-
-    static bool checkAndUpdateDepth(uint8_t *depthBuffer, int x, int y, int width, float depth);
-    static uint8_t floatToDepth(float depth);
-    static float calculateDepthAtPixel(float x, float y, const Vector3 &p0, const Vector3 &p1, const Vector3 &p2);
+    static constexpr int BandHeight = 16;
+    static constexpr int BandCount = (SCREEN_HEIGHT + BandHeight - 1) / BandHeight;
+    static constexpr size_t BandPixels = SCREEN_WIDTH * BandHeight;
+    static constexpr unsigned MaxVertices = 1024;
+    static constexpr unsigned MaxTriangles = 1024;
+    struct Stats {
+        unsigned transformed = 0, submitted = 0, clipped = 0, culled = 0;
+        unsigned triangles = 0, dropped = 0, invalid = 0;
+    };
+    // Setup once per frame. Subsequent band calls are read-only w.r.t. geometry,
+    // allowing independent display DMA / rasterization. No heap allocation.
+    static Stats prepare(const Camera& camera, const Scene& scene, bool cullBackfaces = true);
+    static void renderBand(int band, uint16_t* color, uint16_t* depth, uint16_t background = 0);
+    static int bandRows(int band);
 };
-
-#endif // RENDERER_H

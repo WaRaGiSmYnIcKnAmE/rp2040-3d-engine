@@ -1,96 +1,27 @@
-#ifndef VECTOR3_H
-#define VECTOR3_H
+#pragma once
+#include "Fixed.h"
 
-#include "pico/stdlib.h"
-#include "pico/float.h"
-
-#define FIXED_POINT_SHIFT 16
-
-// struct for use 3D Vectors with use fixed-point
-struct Vector3
-{
-    int32_t x, y, z;
-
-    Vector3() : x(0), y(0), z(0) {}
-
-    Vector3(int32_t x, int32_t y, int32_t z) : x(x), y(y), z(z) {}
-
-    Vector3(float fx, float fy, float fz)
-        : x(float2fix(fx, FIXED_POINT_SHIFT)),
-          y(float2fix(fy, FIXED_POINT_SHIFT)),
-          z(float2fix(fz, FIXED_POINT_SHIFT)) {}
-
-    Vector3 operator-() const
-    {
-        return Vector3(-x, -y, -z);
+struct Vector3 {
+    int32_t x = 0, y = 0, z = 0;
+    constexpr Vector3() = default;
+    constexpr Vector3(int32_t x, int32_t y, int32_t z) : x(x), y(y), z(z) {}
+    Vector3(float x, float y, float z) : Vector3(fixedFromFloat(x), fixedFromFloat(y), fixedFromFloat(z)) {}
+    Vector3 operator-() const { return {fixedClamp(-int64_t(x)), fixedClamp(-int64_t(y)), fixedClamp(-int64_t(z))}; }
+    Vector3 operator+(const Vector3& v) const { return {fixedClamp(int64_t(x)+v.x), fixedClamp(int64_t(y)+v.y), fixedClamp(int64_t(z)+v.z)}; }
+    Vector3 operator-(const Vector3& v) const { return {fixedClamp(int64_t(x)-v.x), fixedClamp(int64_t(y)-v.y), fixedClamp(int64_t(z)-v.z)}; }
+    // Scalar is Q16.16.
+    Vector3 operator*(int32_t s) const { return {fixedMul(x,s),fixedMul(y,s),fixedMul(z,s)}; }
+    Vector3& operator*=(int32_t s) { return *this = *this * s; }
+    Vector3 operator*(const Vector3& v) const {
+        return {fixedClamp(fixedProduct(y,v.z)-fixedProduct(z,v.y)),
+                fixedClamp(fixedProduct(z,v.x)-fixedProduct(x,v.z)),
+                fixedClamp(fixedProduct(x,v.y)-fixedProduct(y,v.x))};
     }
-
-    Vector3 operator+(const Vector3 &other) const
-    {
-        return Vector3(x + other.x, y + other.y, z + other.z);
-    }
-
-    Vector3 operator-(const Vector3 &other) const
-    {
-        return Vector3(x - other.x, y - other.y, z - other.z);
-    }
-
-    Vector3 operator*(const int32_t scalar) const
-    {
-        return Vector3((x * scalar),
-                       (y * scalar),
-                       (z * scalar));
-    }
-
-    Vector3 &operator*=(int32_t scalar)
-    {
-        x = (x * scalar);
-        y = (y * scalar);
-        z = (z * scalar);
-        return *this;
-    }
-
-    Vector3 operator*(const Vector3& vector) const
-    {
-        return Vector3(
-            fix2float(y, FIXED_POINT_SHIFT) * fix2float(vector.z, FIXED_POINT_SHIFT) - fix2float(z, FIXED_POINT_SHIFT) * fix2float(vector.y, FIXED_POINT_SHIFT),
-            -(fix2float(x, FIXED_POINT_SHIFT) * fix2float(vector.z, FIXED_POINT_SHIFT) - fix2float(z, FIXED_POINT_SHIFT) * fix2float(vector.x, FIXED_POINT_SHIFT)),
-            fix2float(x, FIXED_POINT_SHIFT) * fix2float(vector.y, FIXED_POINT_SHIFT) - fix2float(y, FIXED_POINT_SHIFT) * fix2float(vector.x, FIXED_POINT_SHIFT)
-        );
-    }
-
-    Vector3 &operator*=(Vector3 vector)
-    {
-        x = ((y * vector.z) - (z * vector.y));
-        y = ((z * vector.x) - (x * vector.z));
-        z = ((x * vector.y) - (y * vector.x));
-        return *this;
-    }
-
-    // Преобразование в float для использования в выводе или дальнейших вычислениях
-    void toFloat(float &outX, float &outY, float &outZ) const
-    {
-        outX = fix2float(x, FIXED_POINT_SHIFT);
-        outY = fix2float(y, FIXED_POINT_SHIFT);
-        outZ = fix2float(z, FIXED_POINT_SHIFT);
-    }
+    Vector3& operator*=(const Vector3& v) { return *this = *this * v; }
+    void toFloat(float& a, float& b, float& c) const { a=fixedToFloat(x); b=fixedToFloat(y); c=fixedToFloat(z); }
 };
-
-// Пример дополнительных функций для операций над векторами
-
-// Сложение векторов
-Vector3 addVectors(const Vector3 &vector1, const Vector3 &vector2);
-
-// Вычитание векторов
-Vector3 subVectors(const Vector3 &vector1, const Vector3 &vector2);
-
-// Умножение на скаляр
-Vector3 multiplyVectorByScalar(const Vector3 &v, int32_t scalar);
-
-// Нормализация вектора (делает его единичным вектором)
-Vector3 normalizeVector(const Vector3 &vector);
-
-// Скалярное произведение двух векторов
-int32_t scalarProduct(const Vector3 &vector1, const Vector3 &vector2);
-
-#endif // VECTOR3_H
+Vector3 addVectors(const Vector3&, const Vector3&);
+Vector3 subVectors(const Vector3&, const Vector3&);
+Vector3 multiplyVectorByScalar(const Vector3&, int32_t scalar);
+Vector3 normalizeVector(const Vector3&);
+int32_t scalarProduct(const Vector3&, const Vector3&);

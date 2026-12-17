@@ -1,118 +1,55 @@
 #include "pico/stdlib.h"
 #include "pico/time.h"
-#include "hardware/clocks.h"
 #include "Engine.h"
 #include "ILI9341.h"
+#include <cstdio>
 
-#define PI 3.14159265358979323846
-
-uint16_t frameBuffer[SCREEN_WIDTH * SCREEN_HEIGHT];
-uint8_t depthBuffer[SCREEN_WIDTH * SCREEN_HEIGHT];
-
-Camera camera;
-Scene scene;
-
-void core1_render_task()
-{
+namespace {
+alignas(4) uint16_t bands[2][Renderer::BandPixels];
+alignas(4) uint16_t depth[Renderer::BandPixels];
 }
-
-int main()
-{
-    // set_sys_clock_khz(200000, true);
+int main() {
     stdio_init_all();
-    multicore_launch_core1(core1_render_task);
-
-    ili9341_init();
-
+    const uint32_t spiHz=ili9341_init();
     Camera camera;
-    camera.setPosition(-10.0f, -10.0f, -20.0f);
-    camera.setRotation(15.0f, 15.0f, -10.0f);
-
-    Mesh plane = Mesh::createPlane(100, 100);
-
-    Mesh cubeMesh = Mesh::createCube(120);
-    Mesh cubeMesh2 = Mesh::createCube(80);
-    Mesh cubeMesh3 = Mesh::createCube(20);
-
-    Mesh sphereMesh = Mesh::createSphere(27, 10);
-
-    Object planeObject;
-
-    Object cubeObject;
-    Object cubeObject2;
-    Object cubeObject3;
-
-    Object sphereObject;
-
-    planeObject.mesh = &plane;
-
-    cubeObject.mesh = &cubeMesh;
-    cubeObject2.mesh = &cubeMesh2;
-    cubeObject3.mesh = &cubeMesh3;
-
-    sphereObject.mesh = &sphereMesh;
-
-    planeObject.setPosition({0.0f, 0.0f, 0.0f});
-    planeObject.setRotation({0.0f, 0.0f, 0.0f});
-
-    cubeObject.setPosition(Vector3(120.0f, 160.0f, 30.0f));
-    cubeObject2.setPosition(Vector3(120.0f, 160.0f, 15.0f));
-    cubeObject3.setPosition(Vector3(120.0f, 160.0f, 15.0f));
-
-    sphereObject.setPosition(Vector3(120.0f, 160.0f, 15.0f));
-
+    Mesh cube=Mesh::createCube(70);
+    cube.triangleColors={0xf800,0xf800,0x07e0,0x07e0,0x001f,0x001f,
+                         0xffe0,0xffe0,0xf81f,0xf81f,0x07ff,0x07ff};
+    Mesh pyramid=Mesh::createPyramid(60,70);
+    pyramid.triangleColors={0xfd20,0xffe0,0x867f,0x07e0,0x7800,0x7800};
+    Object a,b;
+    a.mesh=&cube;b.mesh=&pyramid;
+    a.setPosition(Vector3(-48.0f,0.0f,180.0f));
+    b.setPosition(Vector3(45.0f,-25.0f,205.0f));
     Scene scene;
-
-    // scene.addObject(&planeObject);
-
-    scene.addObject(&cubeObject);
-    // scene.addObject(&cubeObject2);
-    // scene.addObject(&cubeObject3);
-
-    // scene.addObject(&sphereObject);
-
-    int xRotation = 0;
-    int yRotation = 0;
-    int zRotation = 0;
-
-    int timer;
-    uint32_t delta = 1000 * 1000;
-
-    unsigned int frame = 0;
-
-    uint16_t fps;
-
-    while (true)
-    {
-        frame++;
-
-        float x = xRotation % 360;
-        float y = yRotation % 360;
-        float z = zRotation % 360;
-
-        cubeObject.setRotation(Vector3(x, y, z));
-        cubeObject2.setRotation(Vector3(-x + 90, -y + 90, -z + 90));
-        cubeObject3.setRotation(Vector3(x, y, z));
-
-        sphereObject.setRotation(Vector3(x, y, z));
-
-        Renderer::renderFrame(depthBuffer, frameBuffer, SCREEN_WIDTH, SCREEN_HEIGHT, camera, scene);
-
-        xRotation += 3;
-        yRotation += 3;
-        zRotation += 3;
-
-        ili9341_draw_text(Vector2(15.0f, 15.0f), 1, "FPS: %d\nTimer: %d sec", frameBuffer, fps, get_absolute_time() / (1000 * 1000));
-
-        ili9341_send_framebuffer(frameBuffer);
-
-        if (get_absolute_time() - timer >= 1000 * 1000)
-        {
-            fps = frame;
-            frame = 0;
-            timer = get_absolute_time();
+    scene.addObject(&a);scene.addObject(&b);
+    uint64_t epoch=time_us_64(),last=epoch;
+    unsigned frames=0, fps=0,setupUs=0,renderUs=0,frameUs=0;
+    char hud[128];
+    while(true) {
+        const uint64_t start=time_us_64();
+        // Time-based animation; no floating point or unbounded angle counter.
+        int32_t angle=int32_t(((start-epoch)/10000)%360)*FIXED_ONE;
+        a.setRotation(Vector3(angle,angle,angle/2));b.setRotation(Vector3(0,angle,0));
+        auto stats=Renderer::prepare(camera,scene);
+        const unsigned setup=unsigned(time_us_64()-start);
+        std::snprintf(hud,sizeof hud,"FPS %u  TRI %u  DROP %u\nSET %u  DRAW %u us\nFRAME %u us  SPI %u kHz",
+                      fps,stats.triangles,stats.dropped+stats.invalid,setupUs,renderUs,frameUs,unsigned(spiHz/1000));
+        unsigned draw=0;
+        for(int band=0;band<Renderer::BandCount;band++) {
+            // Previous band's DMA reads the other buffer. CPU is free to draw.
+            uint16_t* pixels=bands[band&1];
+            const uint64_t drawStart=time_us_64();
+            Renderer::renderBand(band,pixels,depth);
+            const int y=band*Renderer::BandHeight,rows=Renderer::bandRows(band);
+            ili9341_draw_band_text(pixels,y,rows,4,4,hud);
+            draw+=unsigned(time_us_64()-drawStart);
+            ili9341_send_band_async(pixels,y,rows);
         }
+        ili9341_wait();
+        setupUs=setup;renderUs=draw;frameUs=unsigned(time_us_64()-start);
+        ++frames;
+        const uint64_t now=time_us_64();
+        if(now-last>=1000000) {fps=unsigned((uint64_t(frames)*1000000)/(now-last));frames=0;last=now;}
     }
-
-    return 0;
 }

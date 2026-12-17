@@ -1,5 +1,3 @@
-#include "pico/stdlib.h"
-#include "pico/float.h"
 #include "Color.h"
 
 Color Color::mix(const Color &other, int factor) const
@@ -9,7 +7,7 @@ Color Color::mix(const Color &other, int factor) const
         (r * invFactor + other.r * factor) / 255,
         (g * invFactor + other.g * factor) / 255,
         (b * invFactor + other.b * factor) / 255,
-        (fix2float(a * invFactor + other.a * factor, FIXED_POINT_SHIFT) / 255));
+        (fixedToFloat(fixedClamp(int64_t(a) * invFactor + int64_t(other.a) * factor)) / 255));
 }
 
 void Color::clamp()
@@ -27,9 +25,9 @@ void Color::clamp()
     if (b > 255)
         b = 255;
     if (a < 0)
-        a = float2fix(0.0f, FIXED_POINT_SHIFT);
-    if (a > 1.0f)
-        a = float2fix(1.0f, FIXED_POINT_SHIFT);
+        a = 0;
+    if (a > FIXED_ONE)
+        a = FIXED_ONE;
 }
 
 Color Color::White()
@@ -73,5 +71,5 @@ Color Color::Purple()
 
 uint16_t Color::color565(uint8_t red, uint8_t green, uint8_t blue)
 {
-    return ((red & 0xF8) << 8) | ((blue & 0xFC) << 3) | (green >> 3);
+    return ((red & 0xF8) << 8) | ((green & 0xFC) << 3) | (blue >> 3);
 }
