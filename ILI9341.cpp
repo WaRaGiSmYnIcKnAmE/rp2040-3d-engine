@@ -1,215 +1,98 @@
 #include "ILI9341.h"
 #include "hardware/spi.h"
-#include "pico/platform.h"
-#include <stdio.h>
-#include "engine/Vector2.h"
-
+#include "hardware/dma.h"
+#include "hardware/regs/spi.h"
+#include "pico/stdlib.h"
 #include "display/font.h"
+#include <algorithm>
+#include <initializer_list>
 
-int dma_channel;
-
-// Функция для отправки команды
-void send_command(uint8_t cmd)
-{
-    gpio_put(ILI9341_DC_PIN, 0); // Устанавливаем DC в режим команды
-    gpio_put(ILI9341_CS_PIN, 0); // Активируем CS (низкий уровень)
-    spi_write_blocking(SPI_PORT, &cmd, 1);
-    gpio_put(ILI9341_CS_PIN, 1); // Деактивируем CS
+namespace {
+auto* const port=spi0;
+int dma=-1;
+bool active=false;
+void command(uint8_t cmd,const uint8_t* data=nullptr,size_t length=0) {
+    gpio_put(ILI9341_CS_PIN,0);gpio_put(ILI9341_DC_PIN,0);
+    spi_write_blocking(port,&cmd,1);
+    if(length) {gpio_put(ILI9341_DC_PIN,1);spi_write_blocking(port,data,length);}
+    gpio_put(ILI9341_CS_PIN,1);
 }
-
-// Функция для отправки данных
-void send_data(uint8_t *data, size_t len)
-{
-    gpio_put(ILI9341_DC_PIN, 1); // Устанавливаем DC в режим данных
-    gpio_put(ILI9341_CS_PIN, 0); // Активируем CS
-    spi_write_blocking(SPI_PORT, data, len);
-    gpio_put(ILI9341_CS_PIN, 1); // Деактивируем CS
+void setWindow(int row,int rows) {
+    const uint16_t lastX=SCREEN_WIDTH-1,lastY=uint16_t(row+rows-1);
+    uint8_t x[]={0,0,uint8_t(lastX>>8),uint8_t(lastX)};
+    uint8_t y[]={uint8_t(row>>8),uint8_t(row),uint8_t(lastY>>8),uint8_t(lastY)};
+    command(0x2a,x,sizeof x);command(0x2b,y,sizeof y);
 }
-
-// Функция для сброса дисплея
-void reset_display()
-{
-    gpio_put(ILI9341_RST_PIN, 0);
-    sleep_ms(10);
-    gpio_put(ILI9341_RST_PIN, 1);
-    sleep_ms(120);
 }
-
-// Функция инициализации дисплея ILI9341
-void ili9341_init()
-{
-    gpio_init(ILI9341_CS_PIN);
-    gpio_set_dir(ILI9341_CS_PIN, GPIO_OUT);
-    gpio_put(ILI9341_CS_PIN, 1);
-
-    gpio_init(ILI9341_DC_PIN);
-    gpio_set_dir(ILI9341_DC_PIN, GPIO_OUT);
-
-    gpio_init(ILI9341_RST_PIN);
-    gpio_set_dir(ILI9341_RST_PIN, GPIO_OUT);
-
-    spi_init(SPI_PORT, 500000 * 1000);
-    gpio_set_function(ILI9341_SCK_PIN, GPIO_FUNC_SPI);
-    gpio_set_function(ILI9341_MOSI_PIN, GPIO_FUNC_SPI);
-
-    reset_display();
-
-    send_command(0x01); // Software Reset
-    sleep_ms(5);
-
-    send_command(0x11); // Sleep Out
-    sleep_ms(120);
-
-    uint8_t color_mode = 0x55; // 16-битный цвет (RGB565)
-    send_command(0x3A);        // Pixel Format Set
-    send_data(&color_mode, 1);
-
-    send_command(0x29); // Display ON
-    sleep_ms(100);
-}
-
-// Установка адреса окна (по всей ширине экрана)
-void set_address_window(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1)
-{
-    uint8_t data[4];
-
-    send_command(0x2A); // Column Address Set
-    data[0] = x0 >> 8;
-    data[1] = x0 & 0xFF;
-    data[2] = x1 >> 8;
-    data[3] = x1 & 0xFF;
-    send_data(data, 4);
-
-    send_command(0x2B); // Page Address Set
-    data[0] = y0 >> 8;
-    data[1] = y0 & 0xFF;
-    data[2] = y1 >> 8;
-    data[3] = y1 & 0xFF;
-    send_data(data, 4);
-
-    send_command(0x2C); // Memory Write
-}
-
-// Заливка экрана цветом
-void fill_screen(uint16_t color)
-{
-    set_address_window(0, 0, 239, 319); // Для ILI9341 240x320
-
-    uint8_t data[2] = {(color >> 8), (color & 0xFF)};
-    for (uint32_t i = 0; i < 240 * 320; i++)
-    {
-        send_data(data, 2); // Отправляем цвет пикселя
+uint32_t ili9341_init() {
+    for(unsigned pin:{ILI9341_CS_PIN,ILI9341_DC_PIN,ILI9341_RST_PIN}) {
+        gpio_init(pin);gpio_put(pin,1);gpio_set_dir(pin,GPIO_OUT);
     }
+    const uint32_t actual=spi_init(port,ILI9341_SPI_HZ);
+    gpio_set_function(ILI9341_SCK_PIN,GPIO_FUNC_SPI);
+    gpio_set_function(ILI9341_MOSI_PIN,GPIO_FUNC_SPI);
+    gpio_put(ILI9341_RST_PIN,0);sleep_ms(10);gpio_put(ILI9341_RST_PIN,1);sleep_ms(120);
+    command(0x01);sleep_ms(150);command(0x11);sleep_ms(120);
+    const uint8_t rgb565=0x55,landscape=0x28; // MV + BGR: 320 columns, 240 rows
+    command(0x3a,&rgb565,1);command(0x36,&landscape,1);
+    command(0x29);sleep_ms(100);
+    dma=dma_claim_unused_channel(true);
+    dma_channel_config cfg=dma_channel_get_default_config(dma);
+    channel_config_set_transfer_data_size(&cfg,DMA_SIZE_16);
+    channel_config_set_read_increment(&cfg,true);
+    channel_config_set_write_increment(&cfg,false);
+    channel_config_set_dreq(&cfg,spi_get_dreq(port,true));
+    dma_channel_configure(dma,&cfg,&spi_get_hw(port)->dr,nullptr,0,false);
+    return actual;
 }
-
-// Функция для отправки кадра
-void ili9341_send_framebuffer(uint16_t *framebuffer)
-{
-    set_address_window(0, 0, ILI9341_TFTWIDTH - 1, ILI9341_TFTHEIGHT - 1); // Устанавливаем окно для передачи
-
-    // Устанавливаем режим передачи данных (Data mode)
-    gpio_put(ILI9341_DC_PIN, 1);
-    gpio_put(ILI9341_CS_PIN, 0);
-
-    // Отправляем данные из буфера через DMA
-    ili9341_send_data_dma((uint8_t *)framebuffer, ILI9341_TFTWIDTH * ILI9341_TFTHEIGHT * 2); // RGB565 — 2 байта на пиксель
-
-    // Отключаем CS после завершения передачи
-    gpio_put(ILI9341_CS_PIN, 1);
+void ili9341_wait() {
+    if(!active) return;
+    dma_channel_wait_for_finish_blocking(dma);
+    // DMA completion only means last word reached the SPI FIFO. Keep CS low
+    // until the shift register is idle. Discard RX and clear overrun.
+    while(spi_is_busy(port)) tight_loop_contents();
+    while(spi_is_readable(port)) (void)spi_get_hw(port)->dr;
+    spi_get_hw(port)->icr=SPI_SSPICR_RORIC_BITS;
+    gpio_put(ILI9341_CS_PIN,1);
+    spi_set_format(port,8,SPI_CPOL_0,SPI_CPHA_0,SPI_MSB_FIRST);
+    active=false;
 }
-
-// Функция для отправки данных через DMA
-void ili9341_send_data_dma(uint8_t *data, size_t length)
-{
-    dma_channel = dma_claim_unused_channel(true); // Резервируем свободный канал DMA
-
-    dma_channel_config config = dma_channel_get_default_config(dma_channel);
-    channel_config_set_transfer_data_size(&config, DMA_SIZE_8);     // Размер данных — 8 бит (байт)
-    channel_config_set_dreq(&config, spi_get_dreq(SPI_PORT, true)); // Устанавливаем запрос на SPI TX
-
-    // Настраиваем DMA-канал
-    dma_channel_configure(
-        dma_channel,
-        &config,
-        &spi_get_hw(SPI_PORT)->dr, // Адрес регистра данных SPI
-        data,                      // Адрес исходных данных
-        length,                    // Длина передаваемых данных
-        true                       // Начать передачу сразу
-    );
-
-    // Ожидаем завершения передачи
-    dma_channel_wait_for_finish_blocking(dma_channel);
-
-    // Освобождаем канал DMA после завершения
-    dma_channel_unclaim(dma_channel);
+void ili9341_send_band_async(const uint16_t* pixels,int firstRow,int rows) {
+    if(dma<0 || !pixels || firstRow<0 || rows<=0 || firstRow>=SCREEN_HEIGHT || rows>SCREEN_HEIGHT-firstRow) return;
+    ili9341_wait();
+    setWindow(firstRow,rows);
+    // Keep CS asserted across RAMWR and data.
+    gpio_put(ILI9341_CS_PIN,0);gpio_put(ILI9341_DC_PIN,0);
+    const uint8_t ramwr=0x2c;
+    spi_write_blocking(port,&ramwr,1);
+    gpio_put(ILI9341_DC_PIN,1);
+    // 16-bit MSB-first SPI sends native RGB565 high byte first with no swap.
+    spi_set_format(port,16,SPI_CPOL_0,SPI_CPHA_0,SPI_MSB_FIRST);
+    dma_channel_set_read_addr(dma,pixels,false);
+    dma_channel_set_trans_count(dma,uint32_t(SCREEN_WIDTH*rows),true);
+    active=true;
 }
-
-void ili9341_draw_text(Vector2 position, uint8_t fontSize, const char *format, uint16_t *frameBuffer, ...)
-{
-    char buffer[512]; // Буфер для форматированной строки
-    va_list args;
-    va_start(args, frameBuffer); // Начинаем с frameBuffer как последнего обязательного аргумента
-    vsnprintf(buffer, sizeof(buffer), format, args);
-    va_end(args);
-
-    int x = fix2float(position.x, FIXED_POINT_SHIFT);
-    int y = fix2float(position.y, FIXED_POINT_SHIFT);
-    const char *text = buffer;
-
-    while (*text)
-    {
-        if (*text == '\n')
-        {
-            x += 8 * fontSize;
-            y = fix2float(position.y, FIXED_POINT_SHIFT);
-        }
-        else
-        {
-            ili9341_render_char(frameBuffer, x, y, *text, fontSize);
-            y += 7 * fontSize;
-        }
-        text++;
-    }
+void ili9341_fill_screen(uint16_t color) {
+    alignas(4) static uint16_t row[SCREEN_WIDTH];
+    std::fill_n(row,SCREEN_WIDTH,color);
+    for(int y=0;y<SCREEN_HEIGHT;y++) ili9341_send_band_async(row,y,1);
+    ili9341_wait();
 }
-
-// Рендер символа в буфер кадра
-void ili9341_render_char(uint16_t *frameBuffer, uint16_t x, uint16_t y, char c, uint8_t fontSize)
-{
-    const uint8_t *glyph = font_get_bitmap(c);
-    uint16_t color = 0xFFFF;
-
-    for (int row = 0; row < 7; ++row)
-    {
-        for (int col = 0; col < 5; ++col)
-        {
-            if (glyph[col] & (1 << (6 - row)))
-            {
-                ili9341_fill_rect(frameBuffer, x + col * fontSize, y + row * fontSize, fontSize, fontSize, color);
-            }
-            else
-            {
-                ili9341_fill_rect(frameBuffer, x + col * fontSize, y + row * fontSize, fontSize, fontSize, 0x0000);
+void ili9341_draw_band_text(uint16_t* pixels,int firstRow,int rows,int x,int y,const char* text) {
+    if(!pixels || !text || rows<=0) return;
+    const int origin=x;
+    for(;*text;++text) {
+        if(*text=='\n'){x=origin;y+=7;continue;}
+        if(y+5>firstRow && y<firstRow+rows) {
+            const uint8_t* glyph=font_get_bitmap(*text);
+            for(int col=0;col<5;col++) {
+                const int px=x+col;if(px<0 || px>=SCREEN_WIDTH) continue;
+                for(int r=0;r<5;r++) {
+                    const int py=y+r-firstRow;
+                    if(py>=0 && py<rows) pixels[py*SCREEN_WIDTH+px]=(glyph[r]&(1u<<(4-col)))?0xffff:0;
+                }
             }
         }
-    }
-}
-
-void ili9341_fill_rect(uint16_t *frameBuffer, int x, int y, int w, int h, uint16_t color)
-{
-    for (int i = 0; i < h; i++)
-    {
-        for (int j = 0; j < w; j++)
-        {
-            ili9341_draw_pixel(frameBuffer, x + i, y + j, color);
-        }
-    }
-}
-
-void ili9341_draw_pixel(uint16_t *frameBuffer, int x, int y, uint16_t color)
-{
-    // Убедимся, что координаты внутри допустимого диапазона буфера
-    if (x >= 0 && x < 240 && y >= 0 && y < 320)
-    {
-        frameBuffer[y * 240 + x] = color; // Записываем цвет в буфер кадра
+        x+=6;
     }
 }

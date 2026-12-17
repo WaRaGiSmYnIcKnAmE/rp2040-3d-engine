@@ -2,9 +2,7 @@
 #define MATRIX4_H
 
 #include "Vector3.h"
-#include "pico/float.h"
 
-#define FIXED_POINT_SHIFT 16
 
 struct Matrix4
 {
@@ -16,6 +14,7 @@ struct Matrix4
 
     Matrix4 multiply(const Matrix4 &other) const;
 
+    // Affine point transform only; perspective divide is handled by Renderer.
     Vector3 multiply(const Vector3 &vec) const;
 
     Matrix4 operator*(const Matrix4 &other) const;
@@ -37,3 +36,4 @@ struct Matrix4
 };
 
 #endif // MATRIX4_H
+
