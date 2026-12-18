@@ -86,6 +86,8 @@ PrimitivePlayground/
 | Interactive marker | Отдельный примитив, реагирует на Interact: переключает цвет и/или разрешает движение другого согласованного объекта. |
 | Spawn | Начальная позиция/ориентация gameplay camera, вид на плоскость и объекты. |
 
+**Два уровня fixture:** Primitive Playground — небольшой функциональный smoke test редактора и pipeline D0/D1; QA S1 отдельно предлагает более сложную воспроизводимую benchmark-сцену (25 объектов, плоскость/кубы/пирамиды/октаэдры, движущиеся/интерактивные объекты и небольшие procedural textures), утверждаемую через QA+Integration+FW. При её утверждении измеряем целевые 30 FPS именно на этом согласованном benchmark, а smoke тестом подтверждаем базовую функциональность. Ни состав QA benchmark, ни поддержку текстур в раннем GUI не считаем утверждёнными до review.
+
 Конкретные размеры, цветовые коды, число треугольников, параметры motion и координаты фиксируются в fixture **после** geometry+behavior contracts. Минимальный набор демонстрирует геометрию, несколько объектов, независимые transform, update/render split, управление, взаимодействие и сериализацию. Цель не перегружать MCU до первого замера. Не вводить обязательные текстуры, audio, collision, physics engine, animation clip или сценарный VM сверх этого объёма.
 
 Сквозной UX:
@@ -126,7 +128,7 @@ PrimitivePlayground/
 
 ### D2 — физическая консоль и замер цели FPS
 
-- D2 proceeds once CPU/display/input/cart programmer bring-up and firmware loader/render/input integration succeed. Same frozen fixture, image SHA/commit, input mapping and profile recorded, programmer verifies readback and validity. Do not compare scenes that differ between PC and MCU.
+- D2 proceeds once CPU/display/input/cart programmer bring-up and firmware loader/render/input integration succeed. Same frozen QA-approved performance fixture (not merely the smaller functional smoke scene), image SHA/commit, input mapping and profile recorded, programmer verifies readback and validity. Do not compare scenes that differ between PC and MCU.
 - fps measurement for **STM32 MCU**, no dependence on PC refresh/responsiveness. Instrument render duration, rendered frames, actual presented frame count/cadence vs LTDC refresh/VSYNC, simulation ticks, idle stall/overflow, SRAM high-water. Report average FPS and frame-time p50/p95/p99, test duration and methodology; count only newly rendered/presented frames, not repeated scans. Test with both static and motion/interaction trace.
 - 30 FPS target: frame interval 33.33 ms. Proposed QA acceptance: window length and distinction between sustained presented FPS and render-time p95 confirmed with firmware; aim for sustained at least 30 newly presented frames/s on agreed scene including interactions, with p95 render ≤33.33 ms where appropriate. Not guarantee. If missed — log measured bottleneck, reduce overdraw/geometry or change renderer/asset representation through ADR, retest same scene. Do not silently downgrade scene to claim target.
 - Keep quality and profile explicitly tied to fixed demo scene; do not infer FPS for arbitrary user content or extrapolate from theoretical AHB bandwidth/Qt preview.
