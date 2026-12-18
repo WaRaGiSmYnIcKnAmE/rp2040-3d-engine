@@ -17,7 +17,7 @@ public:
     // Добавление объекта в сцену
     bool addObject(Object *obj)
     {
-        if (objectCount >= MAX_OBJECTS)
+        if (!obj || objectCount >= MAX_OBJECTS)
             return false;
         objects[objectCount++] = obj;
         return true;
@@ -37,22 +37,6 @@ public:
         return false;
     }
 
-    // Фильтр объектов на основе видимости камеры
-    void filterVisibleObjects(Camera &camera)
-    {
-        for (int i = 0; i < objectCount; ++i)
-        {
-            if (!camera.isInView(objects[i]->position))
-            {
-                // Исключить объект из рендера, если он вне поля зрения
-                objects[i]->setVisible(false);
-            }
-            else
-            {
-                objects[i]->setVisible(true);
-            }
-        }
-    }
 };
 
 #endif // SCENE_H

@@ -38,6 +38,7 @@ pico_sdk_init()
 add_executable(3d-renderer
                         3d-renderer.cpp
                         ILI9341.cpp
+                        engine/Fixed.cpp
                         engine/Vector3.cpp
                         engine/Vector2.cpp
                         engine/Matrix4.cpp
@@ -48,7 +49,7 @@ add_executable(3d-renderer
                         engine/Camera.cpp)
 
 pico_set_program_name(3d-renderer "3d-renderer")
-pico_set_program_version(3d-renderer "0.1")
+pico_set_program_version(3d-renderer "0.2")
 
 # Modify the below lines to enable/disable output over UART/USB
 pico_enable_stdio_uart(3d-renderer 0)
@@ -59,8 +60,6 @@ target_link_libraries(3d-renderer
         pico_stdlib
         hardware_spi
         hardware_dma
-        hardware_clocks
-        pico_multicore
         pico_platform
         pico_printf)
 
@@ -70,10 +69,9 @@ target_include_directories(3d-renderer PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/.. # for our common lwipopts or any other standard includes, if required
 )
 
-# Add any user requested libraries
-target_link_libraries(3d-renderer 
-        
-        )
-
+set(ILI9341_SPI_HZ 32000000 CACHE STRING "Requested LCD SPI rate in Hz (actual rate is reported in HUD)")
+target_compile_definitions(3d-renderer PRIVATE ILI9341_SPI_HZ=${ILI9341_SPI_HZ})
+target_compile_options(3d-renderer PRIVATE $<$<CONFIG:Release>:-O3>)
 pico_add_extra_outputs(3d-renderer)
+
 

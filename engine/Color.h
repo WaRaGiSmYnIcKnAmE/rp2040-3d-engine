@@ -1,7 +1,7 @@
 #ifndef COLOR_H
 #define COLOR_H
 
-#define FIXED_POINT_SHIFT 16
+#include "Fixed.h"
 
 class Color
 {
@@ -10,11 +10,11 @@ public:
     int a; // Альфа канал теперь тоже хранится как int в формате fixed-point
 
     // Конструктор по умолчанию (значения по умолчанию для черного цвета)
-    Color() : r(0), g(0), b(0), a(float2fix(1.0f, FIXED_POINT_SHIFT)) {}
+    Color() : r(0), g(0), b(0), a(FIXED_ONE) {}
 
     // Конструктор с параметрами (все значения — целые числа, альфа — fixed-point)
     Color(int red, int green, int blue, float alpha = 1.0f)
-        : r(red), g(green), b(blue), a(float2fix(alpha, FIXED_POINT_SHIFT)) {}
+        : r(red), g(green), b(blue), a(fixedFromFloat(alpha)) {}
 
     // Конструкторы для стандартных цветов
     static Color White();
@@ -38,3 +38,4 @@ public:
 };
 
 #endif // COLOR_H
+

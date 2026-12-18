@@ -4,7 +4,6 @@
 #include "Vector3.h"
 #include "Matrix4.h"
 #include "Mesh.h"
-#include "pico/float.h"
 
 class Object
 {
@@ -26,3 +25,4 @@ public:
 };
 
 #endif // OBJECT_H
+
