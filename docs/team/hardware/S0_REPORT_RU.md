@@ -1,0 +1,70 @@
+# Hardware / S0 — CPU Board Rev 0: технический план и ворота допуска
+
+Дата: 18.12.2026. Состояние: **исследование и требования**, не схема для заказа. Ветка: `dev/hardware`. Источники проекта: [архитектура v0.2](../../ARCHITECTURE_V02_RU.md), [черновой pinmux Rev 0](../../CPU_BOARD_REV0_RU.md). Решение пользователя: Altium Designer, модульный настольный стенд, SDRAM footprint DNP, бюджет стенда по необходимости. Корпус STM32H745IIT6 остаётся кандидатом до утверждения.
+
+## 1. Результаты первичной проверки и риски
+
+| Риск | Что проверено / решение S0 |
+|---|---|
+| LQFP144 против SDRAM | В официальной DS12923 Rev 3, таблица 8, PG15 (FMC_SDNCAS) есть в LQFP176, физический вывод 161, отсутствует в LQFP144. Поэтому LQFP144 не является вариантом для полноценной предусмотренной SDRAM; H745IIT6 сохраняется кандидатом. Подтвердить точный заказной код, ревизию и наличие у поставщика. |
+| Питание 480 МГц | DS12923 Rev 3, таблица 14: VOS0/480 MHz только с LDO, Tj не выше 105 °C; прямой SMPS VCORE не поддерживает VOS0. Предварительный выбор для стенда — документированный ST режим LDO; варианты SMPS→LDO и VOS1/400 MHz рассматривать только после проверки конкретной конфигурации AN4938, BOM и температурного бюджета. Не выбирать упрощённую схему SMPS произвольно. |
+| Pinmux | Предыдущий отчёт содержит 118 назначений; выборочно сверены DS12923 Rev 3: PG15 №161 FMC_SDNCAS, PG12 №156 LCD_B4, PC2_C №36 analog-only ADC3_INP0. Это не полная независимая верификация 118 назначений и не созданный .ioc. До схемы — обязательный pinmux gate ниже. |
+| Память DNP | DNP не означает отсутствие разводки. Не использовать контакты FMC для произвольных функций: выделить все линии в обеих сборках. В варианте без SDRAM не инициализировать FMC/не адресовать внешний банк. Проверить номиналы терминаторов/пассивных цепей по окончательному memory part и инструкции производителя. |
+| LTDC | При 320×240 и RGB565 один framebuffer = 153600 байт (150 КиБ); два = 300 КиБ. Первичный кандидат AXI SRAM: 512 КиБ. Активный поток 60 Гц = 9,216 МБ/с; мгновенная активная полоса зависит от pixel clock, конкуренции памяти и FIFO. Не заявлять, что это вычислительные 60 FPS. |
+| Errata LTDC | ES0445 Rev 6 §2.13.1: для затронутых ревизий нельзя обращаться к регистрам LTDC до включения pixel clock. Сначала PLL3_R, потом clock интерфейса APB3 LTDC. Проверить также порядок выключения/повторного запуска. |
+| Errata FMC/QSPI | ES0445 §2.7.5–6 (фактические SDRAM delays), §2.8 (ограничения QUADSPI: зависание при отдельных последовательностях регистров, крайний байт memory mapped, duty-cycle). Firmware составит матрицу errata применительно к REV_ID выбранных образцов. |
+| Модульные соединители | Ни SDRAM, ни длинные высокоскоростные Dupont-шлейфы не выносить на carrier. Для LCD, QSPI и USB определить путь сигнала/земли, соответствующий разъём, допустимую длину, сигнальные классы. Не считать, что геометрически любой FPC совместим с TFT. |
+| Hot-swap и паразитное питание | Все сменные модули подключать при отключённом питании. Отдельно проверять недопустимое питание через сигналы обесточенного модуля; переключение питания и уровни boot-by-default безопасны. Hot-swap и универсальная электрическая совместимость RP/ESP/STM не требования DevKit. |
+
+## 2. Требования к подбору комплектующих (артикулы ещё не утверждены)
+
+* **MCU:** STM32H745IIT6, LQFP176, подтвердить температуру/ревизию/поставку, собрать паспорт режимов VOS, потребления, тактирования, package pinout. Не покупать по типу ядра без точного part number.
+* **SDRAM:** x16, SDR SDRAM 3,3 В, кандидат 32 МиБ (16 M ×16 bits), одна микросхема с 13-строчным/9-колоночным адресом и четырьмя банками при подтверждённой организации выбранной детали. Нельзя считать все TSOP-II-54 одинаковыми. Для footprint и BOM проверить pin1, геометрию, все DQM/BA/A, допустимый SDCLK и speed grade, timings tRP/tRCD/tRFC/tRAS/tWR/tXSR, refresh по datasheet. Частоту и регистры FMC вычислять от реального kernel clock, а не угадывать. Стенд сначала медленнее номинала, расширение после тестов. Разместить локально рядом с MCU; локальное питание/развязка и измерение тока ветви. Альтернативный assembly variant: DNP SD RAM, footprint и разводка остаются; остальные цепи DNP только согласно отдельной ведомости варианта.
+* **LCD:** физические 320×240, 16-bit вход parallel RGB565 или RGB666/888 с документированным подключением старших линий/неиспользуемых битов, предпочтительно IPS, 3,2–3,5″ как ориентир, 60 Гц как проверяемая цель. Перед выбором выяснить FPC orientation/шаг/число и расположение контактов, logic voltage, требования reset/power-sequence, возможную инициализацию SPI, DE/HS/VS режим и полярности, pixel edge, H/V blanking min/typ/max, яркость/ток LED, габариты, наличие datasheet поставщика и воспроизводимой закупки. Display adapter владеет FPC, преобразованием уровней при необходимости, стабилизаторами и драйвером подсветки. Не заказывать TFT только по картинке продавца. Не ставить несовместимый level shifter без проверки задержек и направления.
+* **Cartridge:** 32–64 МиБ NOR 3,3 В — кандидат; точный JEDEC ID, SFDP, 4-byte addressing выше 16 МиБ, QE/WP/HOLD, erase/page, максимальный ток, режим отключения питания, защита ESD с допустимой емкостью. Проверить токовую коммутацию и что консоль/программатор физически не питают картридж одновременно. Старт в SPI mode через QUADSPI, затем Quad после осциллографической и программной проверки.
+* **Audio:** обеспечить отдельные interface signals SAI A и SPI B (IRQ/RESET); исключить электрическое состязание выходов на одном модуле. Цифровой усилитель класса D, питание/нагрузка по выбранному даташиту, выключенный AMP_EN при startup. Кандидат отдельного MCU не утверждён. Сравнить потребление, стоимость, помехи и underrun при одной нагрузке, затем решение о серийном варианте.
+* **Power:** DevKit питается от лабораторного БП с ограничением тока, затем возможна USB-сервисная схема. Составить таблицу rail min/max/typ/peak, VCORE, VDDLDO, VDDA/VREF, VDD33USB, VDD/SMPS pins, VCAP, VBAT, panel/backlight, audio. Рассчитать DC/DC или LDO с фактическим теплом и запасом peak; номиналы развязки, startup, power sequencing, reset, oscillator по AN4938 и DS12923. На стенде воспроизводимо измерять ток CPU, display, SDRAM и аудио через 0Ω/перемычки с учётом допустимого напряжения на измерении. Батарейную плату для корпуса проектировать позже, не переносить лабораторное питание как финальную зарядную схему.
+* **Межплатные разъёмы:** механическая поляризация, крепление, ресурс, число контактов GND и их распределение около clock/signal, ток питания, высота, расстояние и длина соединения. Будущий ICD включает нумерацию и направление каждого контакта, power domains, состояниe до/после reset, electrical limit и допуски. USB FS D+/D− короткая дифференциальная пара с согласованным stackup, CC для device UFP, ESD и VBUS sensing по datasheet; исключить подпитку VBUS от внешнего БП. По возможности USB сохранять на CPU/carrier, не на длинном шлейфе.
+
+## 3. Декомпозиция и последовательность разработки
+
+1. **HW-01 Pinmux gate.** Подтвердить H745IIT6 у пользователя; загрузить точный device package в CubeMX; вручную и автоматически сравнить все 118 назначений из CPU_BOARD_REV0_RU с DS12923 tables 8/9 и с .ioc. Учитывать analog-only PC2_C, специальные пины power/boot/reset/osc, USB VBUS, AF номера. Проверить FMC x16 Bank1, LTDC RGB565, QSPI bank1, SAI1 A, SPI2+SPI3, ADC1/3, USB_FS device, UART2, I²C4, TIM2 PWM и SWD; развести DMA/DMAMUX/IRQ, периферийные kernel clocks и домены и общего master M7/M4. Не включать EN SDRAM в базовой DNP прошивке. Сохранить `.ioc`, сверяемый CSV pinout и clock/DMA assignment report отдельным коммитом.
+2. **HW-02 ICD gate.** Согласовать input count, LCD interface, ADC reference, аудио модули и картридж; определить connector pin-number, pin function/direction, level, power/current, timing, strap и startup states. Утвердить неуниверсальный H745 CPU → carrier ICD с версией. Отдельный ADC input module при необходимости уменьшит нагрузку на свободные GPIO; сверх базового pinmux только через review.
+3. **HW-03 Power & part selection gate.** Точные части MCU, SDRAM, TFT, FPC, межплатные connectors, power; получить DS каждого, footprint и availability. Выбрать режим LDO и проверить остальные источники VCORE/oscillator, предохранительные/защитные цепи. Составить power budget worst-case, BOM DNP и список форматов измерений. Закрыть errata применительно к silicon revisions.
+4. **HW-04 Schematic.** Листы Altium: CPU (symbol verified all pins), power/reset/clock/debug, SDRAM, connector map, тестовые точки. Дополнительно carrier/input/display/audio A/B/slot/programmer — отдельные проекты после ICD freeze. Не размещать SDRAM на carrier. Schematic review минимум firmware, hardware и integration; ERC без необъяснённых ошибок. До PCB — подписанный pinmap↔schematic cross-check.
+5. **HW-05 Layout.** Stackup фабрики, ориентир 4 слоя (кандидат, не обязательство), непрерывные reference planes, локальная развязка, контроль return path, подходящие классы SDRAM, QSPI, RGB и USB, расчёт timing/skew/impedance, DRC. Нет универсальной длины дорожек на SDRAM: оценка по speed grade, edge-rate, трассе, budget и сигналам.
+6. **HW-06 Release gate.** Altium source/footprint lib + PDF, BOM variant, Gerber/ODB++, NC drill, fab stackup, pick/place, STEP и mechanical drawing. Проверить DNP variant, labels, pin1, посадочные места и soldering clearances. Независимый review и подтверждение автора перед заказом. В журнале риска не остается критических P0 без решения.
+
+## 4. Bring-up и критерии готовности
+
+* B0: лабораторный источник с current limit; визуальный осмотр, прозвонка питания/земли, safe states, без дисплея/картриджа/батареи; измерить rail voltage/startup/ripple/ток и температуру, сверить паспортные пределы; проверить NRST/BOOT, SWD connect, идентификатор/ревизию кристалла.
+* B1: startup на безопасной частоте, UART/SWD, независимая загрузка; после верификации режима питания — 400/480 МГц по разрешённому профилю; измерение clock и температура. RAM/CRC/watchdog тесты, DMA basics, безопасный recovery; зарегистрировать карту памяти и ограничения кеша для DMA.
+* B2: дисплей RGB565 — test pattern (R/G/B, checkerboard, monochrome gradients, orientation), измерить pixel-clock/HS/VS/DE логическим анализатором, подсветку; двойной framebuffer, swap строго при vblank; counter FIFO underrun/transfer error = 0 за согласованный stress-run, наблюдаемая частота панели соответствует datasheet. Измерить fps рендера отдельно. Переход на SDRAM не является prerequisite.
+* B3: установка SDRAM на отдельный экземпляр или после DNP теста: инициализация с рассчитанными timings/refresh, walking ones/zeros по data, address alias, checkerboard/PRBS, проверка всего объёма нескольких длительных циклов, повтор при одновременных LTDC/DMA/audio/QSPI; проверить refresh/нагрев. Ноль ошибок за согласованный тестовый набор. Без SDRAM та же прошивка должна корректно работать в DNP профиле.
+* B4: QSPI, USB, input, audio A/B — официально определённые тесты, подключить модули без горячей замены; отсутствие underrun и ошибок при совмещении. Полевые режимы handheld Power Board позднее.
+* **Выход:** QA получает схему, fixture notes, список напряжений и критерии допуска, test image + build hash + board variant/rev + MCU REV_ID, логи измерений с приборами/настройками. Отсутствие физического экземпляра не считается прохождением этапа.
+
+## 5. Handoff и зависимости
+
+| Участник | Что должен получить hardware / что передаёт hardware |
+|---|---|
+| Research | Исследование LTDC memory bandwidth, shortlist panel/SDRAM и реальные закупочные риски; от hardware — размеры и pinmux/rail limits. |
+| Firmware | От hardware: утверждённый .ioc, pinout CSV, clock tree/DMA table, map IRQ/core ownership, connector ICD, reset/power state, MCU silicon revision, LCD power/init/timings, SDRAM geometry/timing+presence profile, Flash part/JEDEC/QSPI limits. От firmware: переносимый HAL, безопасный BSP/bring-up профиль без SDRAM, cache/DMA contracts и тест-образы. |
+| Desktop | От hardware: стандартная ширина/высота/цветовой профиль и описание programmer transport (совместно с firmware); от desktop — требования ресурсного формата и разрешений, не требовать электрической детали от editor. |
+| Integration/QA | От hardware: baseline board revision/BOM, ICD, risk log, stress/bench protocol, критерии в §4; от integration: управление версиями ICD, проверка совместимости и issue ownership. |
+
+## 6. Открытые вопросы автору
+
+1. Утверждаем переход на **STM32H745IIT6 LQFP176** вместо H745ZIT6?
+2. Можно ли вынести служебный USB и SWD напрямую на CPU/carrier, без сменного длинного USB-модуля (при сохранении модульности остальных узлов)?
+3. После подтверждения MCU — сначала выбрать конкретную RGB-панель и SDRAM, а затем заморозить connector ICD. Есть ли предпочтения по диагонали, габаритам, доступным поставщикам/складам? Ничего не заказывать до согласования.
+
+## 7. Первичные источники
+
+- [DS12923 Rev 3 — STM32H745xI/G datasheet](https://www.st.com/resource/en/datasheet/stm32h745ii.pdf): pin/ball tables 8/9, supply/max clock Table 14.
+- [AN4938 — Getting started with STM32H74xI/G and STM32H75xI/G MCU hardware development](https://www.st.com/resource/en/application_note/dm00337873-getting-started-with-stm32h74xig-and-stm32h75xig-hardware-development-stmicroelectronics.pdf): питание, regulator, reset, oscillator.
+- [ES0445 Rev 6 — STM32H745/755/747/757 errata](https://www.st.com/resource/en/errata_sheet/es0445-stm32h745xig-stm32h755xi-stm32h747xig-stm32h757xi-device-errata-stmicroelectronics.pdf) §§2.7, 2.8, 2.13.
+- [AN4861 — LTDC controller](https://www.st.com/resource/en/application_note/an4861-lcdtft-display-controller-ltdc-on-stm32-mcus.pdf) §5.4: синхронизация DMA2D/CPU/LTDC и double buffering.
+- [AN2606 — System memory boot mode](https://www.st.com/resource/en/application_note/an2606-.pdf): recovery and bootloader pin/interface constraints.
+
+**Ограничение S0:** не создана схема Altium, не создан .ioc, не проверены все AF независимым инструментом, не утверждён BOM, нет физических измерений. Результат — документ и проверяемые задачи, а не готовая плата.
